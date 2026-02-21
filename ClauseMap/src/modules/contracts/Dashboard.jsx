@@ -1,9 +1,13 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { TOKENS } from '../../tokens';
 import Icon from '../shared/Icon';
+import Spinner from '../shared/Spinner';
 import CategoryChip from '../shared/CategoryChip';
 import { useAuthContext } from '../auth/AuthProvider';
 import { useContractContext } from './ContractProvider';
+import { useConnectionContext } from '../connections/ConnectionProvider';
+import ConnectionMap from '../connections/ConnectionMap';
+import ClauseComparator from '../connections/ClauseComparator';
 import UploadHandler from './UploadHandler';
 
 export default function Dashboard({ onContractSelect }) {
@@ -16,11 +20,68 @@ export default function Dashboard({ onContractSelect }) {
     loadDemoContract,
   } = useContractContext();
 
+  const {
+    connections,
+    isAnalyzing,
+    linkContracts,
+  } = useConnectionContext();
+
   const [hoveredCard, setHoveredCard] = useState(null);
   const [signOutHovered, setSignOutHovered] = useState(false);
   const [demoLinkHovered, setDemoLinkHovered] = useState(false);
+  const [compareA, setCompareA] = useState('');
+  const [compareB, setCompareB] = useState('');
+  const [selectedConnection, setSelectedConnection] = useState(null);
+  const [analyzeHovered, setAnalyzeHovered] = useState(false);
 
   const hasContracts = contracts.length > 0;
+  const canCompare = contracts.length >= 2;
+
+  const contractAObj = useMemo(
+    () => contracts.find(c => c.id === compareA) || null,
+    [contracts, compareA]
+  );
+  const contractBObj = useMemo(
+    () => contracts.find(c => c.id === compareB) || null,
+    [contracts, compareB]
+  );
+  const bothSelected = !!compareA && !!compareB;
+
+  // Find existing connection between selected contracts
+  const existingConnection = useMemo(() => {
+    if (!compareA || !compareB) return null;
+    return connections.find(
+      c =>
+        (c.contractA.id === compareA && c.contractB.id === compareB) ||
+        (c.contractA.id === compareB && c.contractB.id === compareA)
+    ) || selectedConnection;
+  }, [connections, compareA, compareB, selectedConnection]);
+
+  // Combined definitions for the comparator
+  const combinedDefinitions = useMemo(() => {
+    const defsA = contractAObj?.parsed?.definitions || [];
+    const defsB = contractBObj?.parsed?.definitions || [];
+    const map = new Map();
+    for (const d of [...defsA, ...defsB]) {
+      if (!map.has(d.term.toLowerCase())) map.set(d.term.toLowerCase(), d);
+    }
+    return Array.from(map.values());
+  }, [contractAObj, contractBObj]);
+
+  const handleAnalyze = async () => {
+    if (!contractAObj || !contractBObj || isAnalyzing) return;
+    const conn = await linkContracts(contractAObj, contractBObj);
+    setSelectedConnection(conn);
+  };
+
+  const handleSelectConnection = (conn) => {
+    setSelectedConnection(conn);
+    // Update dropdowns to match
+    if (conn.contractA && conn.contractB) {
+      setCompareA(conn.contractA.id);
+      setCompareB(conn.contractB.id);
+    }
+  };
 
   const isGoogleUser = user?.provider === 'google';
   const displayName = user?.name || user?.email || 'User';
@@ -277,6 +338,82 @@ export default function Dashboard({ onContractSelect }) {
     statusRight: {
       color: TOKENS.colors.textDim,
     },
+
+    // Compare Contracts section
+    compareSection: {
+      marginTop: '40px',
+    },
+    compareSectionTitle: {
+      fontFamily: TOKENS.fonts.display,
+      fontStyle: 'italic',
+      fontSize: '18px',
+      color: TOKENS.colors.text,
+      marginBottom: '16px',
+    },
+    compareControls: {
+      display: 'flex',
+      alignItems: 'center',
+      gap: '12px',
+      marginBottom: '20px',
+      flexWrap: 'wrap',
+    },
+    compareSelect: {
+      flex: 1,
+      minWidth: '180px',
+      padding: '10px 14px',
+      background: TOKENS.colors.bgElevated,
+      border: `1px solid ${TOKENS.colors.border}`,
+      borderRadius: TOKENS.radius.sm,
+      color: TOKENS.colors.text,
+      fontSize: '14px',
+      fontFamily: TOKENS.fonts.body,
+      appearance: 'none',
+      cursor: 'pointer',
+      outline: 'none',
+    },
+    analyzeButton: {
+      padding: '10px 20px',
+      background: bothSelected && !isAnalyzing ? TOKENS.colors.accent : TOKENS.colors.bgHover,
+      color: bothSelected && !isAnalyzing ? '#fff' : TOKENS.colors.textDim,
+      border: 'none',
+      borderRadius: TOKENS.radius.sm,
+      fontSize: '14px',
+      fontWeight: 600,
+      fontFamily: TOKENS.fonts.body,
+      cursor: bothSelected && !isAnalyzing ? 'pointer' : 'not-allowed',
+      opacity: bothSelected && !isAnalyzing ? (analyzeHovered ? 0.9 : 1) : 0.6,
+      transition: 'opacity 0.2s, background 0.2s',
+      display: 'flex',
+      alignItems: 'center',
+      gap: '8px',
+    },
+    analyzingRow: {
+      display: 'flex',
+      alignItems: 'center',
+      gap: '10px',
+      padding: '16px 0',
+      color: TOKENS.colors.textMuted,
+      fontSize: '14px',
+      fontFamily: TOKENS.fonts.body,
+    },
+    conflictList: {
+      display: 'flex',
+      flexDirection: 'column',
+      gap: '16px',
+      marginTop: '20px',
+    },
+    noConflicts: {
+      display: 'flex',
+      alignItems: 'center',
+      gap: '8px',
+      padding: '16px 20px',
+      background: TOKENS.colors.bgCard,
+      border: `1px solid ${TOKENS.colors.border}`,
+      borderRadius: TOKENS.radius.md,
+      color: TOKENS.colors.success,
+      fontSize: '14px',
+      fontFamily: TOKENS.fonts.body,
+    },
   };
 
   return (
@@ -384,6 +521,93 @@ export default function Dashboard({ onContractSelect }) {
                 );
               })}
             </div>
+
+            {/* Compare Contracts section */}
+            {canCompare && (
+              <div style={styles.compareSection}>
+                <div style={styles.compareSectionTitle}>Compare Contracts</div>
+
+                <div style={styles.compareControls}>
+                  <select
+                    style={styles.compareSelect}
+                    value={compareA}
+                    onChange={(e) => {
+                      setCompareA(e.target.value);
+                      setSelectedConnection(null);
+                      if (e.target.value === compareB) setCompareB('');
+                    }}
+                  >
+                    <option value="">Select Contract A</option>
+                    {contracts.map((c) => (
+                      <option key={c.id} value={c.id}>{c.title}</option>
+                    ))}
+                  </select>
+
+                  <select
+                    style={styles.compareSelect}
+                    value={compareB}
+                    onChange={(e) => {
+                      setCompareB(e.target.value);
+                      setSelectedConnection(null);
+                    }}
+                  >
+                    <option value="">Select Contract B</option>
+                    {contracts
+                      .filter((c) => c.id !== compareA)
+                      .map((c) => (
+                        <option key={c.id} value={c.id}>{c.title}</option>
+                      ))}
+                  </select>
+
+                  <button
+                    style={styles.analyzeButton}
+                    disabled={!bothSelected || isAnalyzing}
+                    onClick={handleAnalyze}
+                    onMouseEnter={() => setAnalyzeHovered(true)}
+                    onMouseLeave={() => setAnalyzeHovered(false)}
+                  >
+                    {isAnalyzing ? (
+                      <>
+                        <Spinner size={16} />
+                        Analyzing connections...
+                      </>
+                    ) : (
+                      'Analyze Connections'
+                    )}
+                  </button>
+                </div>
+
+                {/* Results area */}
+                {existingConnection && (
+                  <>
+                    <ConnectionMap
+                      connections={connections}
+                      contracts={contracts}
+                      onSelectConnection={handleSelectConnection}
+                    />
+
+                    {existingConnection.conflicts && existingConnection.conflicts.length > 0 ? (
+                      <div style={styles.conflictList}>
+                        {existingConnection.conflicts.map((conflict) => (
+                          <ClauseComparator
+                            key={conflict.id}
+                            conflict={conflict}
+                            contractA={existingConnection.contractA}
+                            contractB={existingConnection.contractB}
+                            definitions={combinedDefinitions}
+                          />
+                        ))}
+                      </div>
+                    ) : (
+                      <div style={styles.noConflicts}>
+                        <Icon name="check" size={18} style={{ color: TOKENS.colors.success }} />
+                        No conflicts detected between these contracts
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
           </>
         )}
       </main>
