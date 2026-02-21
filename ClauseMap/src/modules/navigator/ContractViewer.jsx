@@ -5,6 +5,7 @@ import { useNavigation } from './useNavigation';
 import SearchBar from './SearchBar';
 import ClauseTree from './ClauseTree';
 import ClauseDetail from './ClauseDetail';
+import FlowchartView from '../flowchart/FlowchartView';
 
 const TABS = [
   { id: 'text', label: 'Text', icon: 'document' },
@@ -256,6 +257,47 @@ export default function ContractViewer({ onBack, contract }) {
     );
   };
 
+  // ===== Flowchart Tab Content =====
+  const handleFlowchartSelectClause = useCallback((id) => {
+    selectClause(id);
+  }, [selectClause]);
+
+  const renderFlowchartTab = () => {
+    return (
+      <div style={{ display: 'flex', flex: 1, overflow: 'hidden', position: 'relative' }}>
+        <div style={{ flex: 1, overflow: 'hidden' }}>
+          <FlowchartView
+            clauses={contract.clauses}
+            onSelectClause={handleFlowchartSelectClause}
+          />
+        </div>
+        {selectedClause && (
+          <div
+            style={{
+              position: 'absolute',
+              top: 0,
+              right: 0,
+              bottom: 0,
+              width: 520,
+              maxWidth: '100%',
+              zIndex: 150,
+              boxShadow: TOKENS.shadow.lg,
+            }}
+          >
+            <ClauseDetail
+              clause={selectedClause}
+              allClauses={contract.clauses}
+              definitions={contract.definitions}
+              keyDates={contract.keyDates}
+              onSelectClause={selectClause}
+              onClose={handleDeselectClause}
+            />
+          </div>
+        )}
+      </div>
+    );
+  };
+
   // ===== Placeholder Tabs =====
   const renderPlaceholderTab = (iconName, message) => {
     return (
@@ -284,7 +326,7 @@ export default function ContractViewer({ onBack, contract }) {
       case 'text':
         return renderTextTab();
       case 'flowchart':
-        return renderPlaceholderTab('flow', 'Flowchart view loading...');
+        return renderFlowchartTab();
       case 'obligations':
         return renderPlaceholderTab('clock', 'Obligations view loading...');
       default:
