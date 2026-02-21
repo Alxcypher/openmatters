@@ -17,7 +17,7 @@ function AppContent() {
   }
 
   const handleContractSelect = (contract) => {
-    selectContract(contract.id);
+    selectContract(contract);
     setView('viewer');
   };
 

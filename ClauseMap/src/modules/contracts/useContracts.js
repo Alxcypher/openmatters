@@ -79,8 +79,14 @@ export function useContracts() {
     return contract;
   }, [userId]);
 
-  const selectContract = useCallback((id) => {
-    const contract = contracts.find(c => c.id === id);
+  const selectContract = useCallback((idOrContract) => {
+    // Accept either a contract id (string) or a full contract object
+    let contract;
+    if (typeof idOrContract === 'string') {
+      contract = contracts.find(c => c.id === idOrContract);
+    } else if (idOrContract && typeof idOrContract === 'object') {
+      contract = idOrContract;
+    }
     if (contract) {
       setActiveContract(contract.parsed);
       events.emit('contract:selected', contract);
