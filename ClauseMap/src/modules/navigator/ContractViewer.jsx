@@ -6,6 +6,7 @@ import SearchBar from './SearchBar';
 import ClauseTree from './ClauseTree';
 import ClauseDetail from './ClauseDetail';
 import FlowchartView from '../flowchart/FlowchartView';
+import ObligationPanel from '../obligations/ObligationPanel';
 
 const TABS = [
   { id: 'text', label: 'Text', icon: 'document' },
@@ -328,7 +329,15 @@ export default function ContractViewer({ onBack, contract }) {
       case 'flowchart':
         return renderFlowchartTab();
       case 'obligations':
-        return renderPlaceholderTab('clock', 'Obligations view loading...');
+        return (
+          <ObligationPanel
+            contract={contract}
+            onNavigateToClause={(id) => {
+              nav.selectClause(id);
+              setActiveTab('text');
+            }}
+          />
+        );
       default:
         return renderTextTab();
     }
