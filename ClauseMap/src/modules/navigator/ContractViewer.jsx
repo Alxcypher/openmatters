@@ -7,6 +7,7 @@ import ClauseTree from './ClauseTree';
 import ClauseDetail from './ClauseDetail';
 import FlowchartView from '../flowchart/FlowchartView';
 import ObligationPanel from '../obligations/ObligationPanel';
+import AgentPanel from '../agents/AgentPanel';
 
 const TABS = [
   { id: 'text', label: 'Text', icon: 'document' },
@@ -495,55 +496,15 @@ export default function ContractViewer({ onBack, contract }) {
           top: 0,
           right: 0,
           bottom: 0,
-          width: 400,
+          width: 440,
           maxWidth: '100%',
-          backgroundColor: TOKENS.colors.bgElevated,
-          borderLeft: `1px solid ${TOKENS.colors.border}`,
           borderRadius: `${TOKENS.radius.lg} 0 0 ${TOKENS.radius.lg}`,
           boxShadow: TOKENS.shadow.lg,
           zIndex: 200,
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: 16,
+          overflow: 'hidden',
         }}
       >
-        <div
-          onClick={() => setShowAgents(false)}
-          style={{
-            position: 'absolute',
-            top: 16,
-            right: 16,
-            cursor: 'pointer',
-            color: TOKENS.colors.textMuted,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            width: 32,
-            height: 32,
-            borderRadius: TOKENS.radius.sm,
-            transition: 'background-color 0.15s ease',
-          }}
-          onMouseEnter={(e) => {
-            e.currentTarget.style.backgroundColor = TOKENS.colors.bgHover;
-          }}
-          onMouseLeave={(e) => {
-            e.currentTarget.style.backgroundColor = 'transparent';
-          }}
-        >
-          <Icon name="close" size={18} />
-        </div>
-        <Icon name="bot" size={40} style={{ color: TOKENS.colors.textDim }} />
-        <div
-          style={{
-            fontFamily: TOKENS.fonts.body,
-            fontSize: 16,
-            color: TOKENS.colors.textMuted,
-          }}
-        >
-          Agents — Coming Soon
-        </div>
+        <AgentPanel onClose={() => setShowAgents(false)} />
       </div>
     );
   };

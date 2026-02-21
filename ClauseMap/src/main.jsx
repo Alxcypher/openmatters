@@ -1,8 +1,9 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
+import App from './App'
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
-    <div style={{ color: '#E8ECF1', padding: 40 }}>re:Parse loading...</div>
+    <App />
   </React.StrictMode>
 )
