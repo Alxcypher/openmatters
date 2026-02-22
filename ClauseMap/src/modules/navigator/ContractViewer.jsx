@@ -2,25 +2,53 @@ import React, { useState, useMemo, useCallback } from 'react';
 import { TOKENS } from '../../tokens';
 import Icon from '../shared/Icon';
 import { useNavigation } from './useNavigation';
+import { useContractContext } from '../contracts/ContractProvider';
 import SearchBar from './SearchBar';
 import ClauseTree from './ClauseTree';
 import ClauseDetail from './ClauseDetail';
 import FlowchartView from '../flowchart/FlowchartView';
 import ObligationPanel from '../obligations/ObligationPanel';
 import AgentPanel from '../agents/AgentPanel';
+import HighlightedText from './HighlightedText';
+import ClauseListView from './ClauseListView';
+import LinkPanel from '../links/LinkPanel';
 
 const TABS = [
   { id: 'text', label: 'Text', icon: 'document' },
+  { id: 'clauses', label: 'Clauses', icon: 'list' },
   { id: 'flowchart', label: 'Flowchart', icon: 'flow' },
   { id: 'obligations', label: 'Obligations', icon: 'clock' },
+  { id: 'links', label: 'Links', icon: 'link' },
 ];
 
-export default function ContractViewer({ onBack, contract }) {
+export default function ContractViewer({ onBack, contract, contractFull, onContractSelect, hideBack, hideSuiteBar }) {
   const [activeTab, setActiveTab] = useState('text');
   const [showDefinitions, setShowDefinitions] = useState(false);
   const [showAgents, setShowAgents] = useState(false);
 
+  const { contracts, getSuiteForContract, suites } = useContractContext();
   const nav = useNavigation();
+
+  // Resolve contractId — contractFull may be null for demo auto-load
+  const resolvedContractId = useMemo(() => {
+    if (contractFull?.id) return contractFull.id;
+    // Fallback: find the contract whose parsed data matches
+    const match = contracts.find(c => c.parsed === contract);
+    return match?.id || null;
+  }, [contractFull, contracts, contract]);
+
+  // Find the suite this contract belongs to
+  const currentSuite = useMemo(() => {
+    if (!contractFull) return null;
+    return getSuiteForContract(contractFull.id);
+  }, [contractFull, getSuiteForContract]);
+
+  const suiteContracts = useMemo(() => {
+    if (!currentSuite) return [];
+    return currentSuite.contractIds
+      .map(id => contracts.find(c => c.id === id))
+      .filter(Boolean);
+  }, [currentSuite, contracts]);
 
   const {
     selectedClauseId,
@@ -122,9 +150,8 @@ export default function ContractViewer({ onBack, contract }) {
   const contentStyle = {
     flex: 1,
     display: 'flex',
-    flexDirection: 'column',
+    flexDirection: 'row',
     overflow: 'hidden',
-    position: 'relative',
   };
 
   // ===== Tab Button =====
@@ -253,6 +280,7 @@ export default function ContractViewer({ onBack, contract }) {
             keyDates={contract.keyDates}
             onSelectClause={selectClause}
             onClose={handleDeselectClause}
+            contractId={resolvedContractId}
           />
         )}
       </div>
@@ -293,6 +321,7 @@ export default function ContractViewer({ onBack, contract }) {
               keyDates={contract.keyDates}
               onSelectClause={selectClause}
               onClose={handleDeselectClause}
+              contractId={resolvedContractId}
             />
           </div>
         )}
@@ -327,6 +356,14 @@ export default function ContractViewer({ onBack, contract }) {
     switch (activeTab) {
       case 'text':
         return renderTextTab();
+      case 'clauses':
+        return (
+          <ClauseListView
+            clauses={contract.clauses}
+            definitions={contract.definitions}
+            onSelectClause={selectClause}
+          />
+        );
       case 'flowchart':
         return renderFlowchartTab();
       case 'obligations':
@@ -337,6 +374,13 @@ export default function ContractViewer({ onBack, contract }) {
               nav.selectClause(id);
               setActiveTab('text');
             }}
+          />
+        );
+      case 'links':
+        return (
+          <LinkPanel
+            contractId={resolvedContractId}
+            contract={contract}
           />
         );
       default:
@@ -353,17 +397,11 @@ export default function ContractViewer({ onBack, contract }) {
     return (
       <div
         style={{
-          position: 'absolute',
-          top: 0,
-          right: 0,
-          bottom: 0,
           width: 520,
-          maxWidth: '100%',
+          flexShrink: 0,
           backgroundColor: TOKENS.colors.bgElevated,
           borderLeft: `1px solid ${TOKENS.colors.border}`,
-          borderRadius: `${TOKENS.radius.lg} 0 0 ${TOKENS.radius.lg}`,
           boxShadow: TOKENS.shadow.lg,
-          zIndex: 200,
           display: 'flex',
           flexDirection: 'column',
           overflow: 'hidden',
@@ -474,7 +512,7 @@ export default function ContractViewer({ onBack, contract }) {
                       lineHeight: 1.5,
                     }}
                   >
-                    {def.definition}
+                    <HighlightedText text={def.definition} definitions={definitions} />
                   </div>
                 </div>
               ))}
@@ -492,19 +530,97 @@ export default function ContractViewer({ onBack, contract }) {
     return (
       <div
         style={{
-          position: 'absolute',
-          top: 0,
-          right: 0,
-          bottom: 0,
           width: 440,
-          maxWidth: '100%',
-          borderRadius: `${TOKENS.radius.lg} 0 0 ${TOKENS.radius.lg}`,
+          flexShrink: 0,
+          borderLeft: `1px solid ${TOKENS.colors.border}`,
           boxShadow: TOKENS.shadow.lg,
-          zIndex: 200,
           overflow: 'hidden',
         }}
       >
         <AgentPanel onClose={() => setShowAgents(false)} />
+      </div>
+    );
+  };
+
+  // ===== Suite Navigation Bar =====
+  const renderSuiteBar = () => {
+    if (!currentSuite || suiteContracts.length < 2) return null;
+
+    return (
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 12,
+          padding: '8px 20px',
+          backgroundColor: TOKENS.colors.bgCard,
+          borderBottom: `1px solid ${TOKENS.colors.border}`,
+          flexShrink: 0,
+          overflow: 'hidden',
+        }}
+      >
+        <Icon name="link" size={14} style={{ color: TOKENS.colors.accent, flexShrink: 0 }} />
+        <span
+          style={{
+            fontFamily: TOKENS.fonts.body,
+            fontSize: 12,
+            color: TOKENS.colors.textDim,
+            flexShrink: 0,
+          }}
+        >
+          {currentSuite.name}
+        </span>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 4,
+            overflow: 'auto',
+            flex: 1,
+          }}
+        >
+          {suiteContracts.map((sc, idx) => {
+            const isCurrent = contractFull && sc.id === contractFull.id;
+            return (
+              <React.Fragment key={sc.id}>
+                {idx > 0 && (
+                  <Icon name="chevron-right" size={12} style={{ color: TOKENS.colors.textDim, flexShrink: 0 }} />
+                )}
+                <span
+                  onClick={() => {
+                    if (!isCurrent && onContractSelect) onContractSelect(sc);
+                  }}
+                  style={{
+                    fontFamily: TOKENS.fonts.body,
+                    fontSize: 12,
+                    fontWeight: isCurrent ? 600 : 400,
+                    color: isCurrent ? TOKENS.colors.accent : TOKENS.colors.textMuted,
+                    cursor: isCurrent ? 'default' : 'pointer',
+                    whiteSpace: 'nowrap',
+                    padding: '2px 8px',
+                    borderRadius: TOKENS.radius.sm,
+                    backgroundColor: isCurrent ? TOKENS.colors.accentGlow : 'transparent',
+                    transition: 'background-color 0.15s, color 0.15s',
+                  }}
+                  onMouseEnter={(e) => {
+                    if (!isCurrent) {
+                      e.currentTarget.style.backgroundColor = TOKENS.colors.bgHover;
+                      e.currentTarget.style.color = TOKENS.colors.text;
+                    }
+                  }}
+                  onMouseLeave={(e) => {
+                    if (!isCurrent) {
+                      e.currentTarget.style.backgroundColor = 'transparent';
+                      e.currentTarget.style.color = TOKENS.colors.textMuted;
+                    }
+                  }}
+                >
+                  {sc.title}
+                </span>
+              </React.Fragment>
+            );
+          })}
+        </div>
       </div>
     );
   };
@@ -524,18 +640,20 @@ export default function ContractViewer({ onBack, contract }) {
       {/* Header bar */}
       <div style={headerStyle}>
         {/* Back button */}
-        <button
-          onClick={onBack}
-          style={backButtonStyle}
-          onMouseEnter={(e) => {
-            e.currentTarget.style.backgroundColor = TOKENS.colors.bgHover;
-          }}
-          onMouseLeave={(e) => {
-            e.currentTarget.style.backgroundColor = 'transparent';
-          }}
-        >
-          <Icon name="arrow-left" size={20} />
-        </button>
+        {!hideBack && (
+          <button
+            onClick={onBack}
+            style={backButtonStyle}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.backgroundColor = TOKENS.colors.bgHover;
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.backgroundColor = 'transparent';
+            }}
+          >
+            <Icon name="arrow-left" size={20} />
+          </button>
+        )}
 
         {/* Contract title */}
         <h1 style={titleStyle}>{contract.title}</h1>
@@ -552,9 +670,14 @@ export default function ContractViewer({ onBack, contract }) {
         </div>
       </div>
 
+      {/* Suite navigation */}
+      {!hideSuiteBar && renderSuiteBar()}
+
       {/* Tab content + overlay panels */}
       <div style={contentStyle}>
-        {renderTabContent()}
+        <div style={{ flex: 1, display: 'flex', overflow: 'hidden', minWidth: 0 }}>
+          {renderTabContent()}
+        </div>
         {renderDefinitionsPanel()}
         {renderAgentsPanel()}
       </div>

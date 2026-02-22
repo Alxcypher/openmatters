@@ -5,6 +5,8 @@ import HighlightedText from './HighlightedText';
 import CategoryChip from '../shared/CategoryChip';
 import RiskBadge from '../shared/RiskBadge';
 import Icon from '../shared/Icon';
+import { useLinkContext } from '../links/LinkProvider';
+import { LINK_TYPES } from '../links/linkConstants';
 
 // Inject slide-in keyframes once (following the Spinner pattern)
 let injected = false;
@@ -28,6 +30,7 @@ export default function ClauseDetail({
   keyDates,
   onSelectClause,
   onClose,
+  contractId,
 }) {
   injectKeyframes();
 
@@ -58,6 +61,30 @@ export default function ClauseDetail({
     if (!keyDates || keyDates.length === 0) return [];
     return keyDates;
   }, [keyDates]);
+
+  // Collect all definitions for the definitions clause, or definitions
+  // whose terms appear in this clause's content
+  const clauseDefinitions = useMemo(() => {
+    if (!definitions || definitions.length === 0 || !clause) return [];
+    const isDefClause = clause.category === 'definitions';
+    if (isDefClause) {
+      // Show ALL definitions from the entire contract
+      return [...definitions].sort((a, b) => a.term.localeCompare(b.term));
+    }
+    // For other clauses, show definitions whose terms appear in the content
+    if (!clause.content) return [];
+    const contentLower = clause.content.toLowerCase();
+    return definitions
+      .filter((d) => contentLower.includes(d.term.toLowerCase()))
+      .sort((a, b) => a.term.localeCompare(b.term));
+  }, [definitions, clause]);
+
+  // User-created links for this clause
+  const linkCtx = useLinkContext();
+  const userLinks = useMemo(() => {
+    if (!clause || !contractId || !linkCtx) return [];
+    return linkCtx.getClauseLinks(clause.id, contractId);
+  }, [clause, contractId, linkCtx]);
 
   if (!clause) return null;
 
@@ -165,7 +192,7 @@ export default function ClauseDetail({
               Plain English
             </span>
           </div>
-          <p
+          <div
             style={{
               margin: 0,
               fontSize: 15,
@@ -173,8 +200,8 @@ export default function ClauseDetail({
               color: TOKENS.colors.text,
             }}
           >
-            {clause.summary}
-          </p>
+            <HighlightedText text={clause.summary} definitions={definitions} />
+          </div>
         </div>
       )}
 
@@ -201,15 +228,115 @@ export default function ClauseDetail({
           >
             Full Clause Text
           </div>
+          {clause.category === 'definitions' && clauseDefinitions.length > 0 ? (
+            <div style={{ fontSize: 14, lineHeight: 1.7, color: TOKENS.colors.text }}>
+              <p style={{ margin: '0 0 12px 0' }}>
+                In this Agreement, the following terms shall have the meanings set forth below:
+              </p>
+              <ul
+                style={{
+                  margin: 0,
+                  paddingLeft: 20,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 10,
+                  listStyleType: 'disc',
+                }}
+              >
+                {clauseDefinitions.map((def) => (
+                  <li key={def.term} style={{ paddingLeft: 4 }}>
+                    <span
+                      style={{
+                        fontFamily: TOKENS.fonts.display,
+                        fontStyle: 'italic',
+                        fontWeight: 400,
+                        color: TOKENS.colors.definition,
+                      }}
+                    >
+                      {def.term}
+                    </span>
+                    <span style={{ color: TOKENS.colors.textMuted }}> &mdash; </span>
+                    <span><HighlightedText text={def.definition} definitions={definitions} /></span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : (
+            <div
+              style={{
+                fontSize: 14,
+                lineHeight: 1.7,
+                color: TOKENS.colors.text,
+              }}
+            >
+              <HighlightedText text={clause.content} definitions={definitions} />
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ===== Section 3b: Defined Terms used in this clause ===== */}
+      {clause.category !== 'definitions' && clauseDefinitions.length > 0 && (
+        <div
+          style={{
+            backgroundColor: TOKENS.colors.bgCard,
+            border: `1px solid ${TOKENS.colors.border}`,
+            borderRadius: TOKENS.radius.md,
+            padding: 16,
+            marginBottom: 16,
+          }}
+        >
           <div
             style={{
-              fontSize: 14,
-              lineHeight: 1.7,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              marginBottom: 10,
+            }}
+          >
+            <Icon name="book" size={14} style={{ color: TOKENS.colors.definition }} />
+            <span
+              style={{
+                fontSize: 11,
+                fontWeight: 600,
+                color: TOKENS.colors.textMuted,
+                textTransform: 'uppercase',
+                letterSpacing: '0.5px',
+              }}
+            >
+              Defined Terms in this Clause
+            </span>
+          </div>
+          <ul
+            style={{
+              margin: 0,
+              paddingLeft: 20,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+              listStyleType: 'disc',
+              fontSize: 13,
+              lineHeight: 1.6,
               color: TOKENS.colors.text,
             }}
           >
-            <HighlightedText text={clause.content} definitions={definitions} />
-          </div>
+            {clauseDefinitions.map((def) => (
+              <li key={def.term} style={{ paddingLeft: 4 }}>
+                <span
+                  style={{
+                    fontFamily: TOKENS.fonts.display,
+                    fontStyle: 'italic',
+                    fontWeight: 400,
+                    color: TOKENS.colors.definition,
+                  }}
+                >
+                  {def.term}
+                </span>
+                <span style={{ color: TOKENS.colors.textMuted }}> &mdash; </span>
+                <span><HighlightedText text={def.definition} definitions={definitions} /></span>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 
@@ -240,7 +367,86 @@ export default function ClauseDetail({
                   related={related}
                   reason={reason}
                   onSelectClause={onSelectClause}
+                  definitions={definitions}
                 />
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* ===== Section 4b: User Links ===== */}
+      {userLinks.length > 0 && (
+        <div style={{ marginBottom: 16 }}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              marginBottom: 10,
+            }}
+          >
+            <Icon name="link" size={14} style={{ color: TOKENS.colors.accent }} />
+            <span
+              style={{
+                fontSize: 11,
+                fontWeight: 600,
+                color: TOKENS.colors.textMuted,
+                textTransform: 'uppercase',
+                letterSpacing: '0.5px',
+              }}
+            >
+              User Links
+            </span>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {userLinks.map((link) => {
+              const typeInfo = LINK_TYPES[link.type] || { label: link.type, color: TOKENS.colors.textMuted };
+              const isSource = link.sourceClauseId === clause.id && link.sourceContractId === contractId;
+              const otherClauseId = isSource ? link.targetClauseId : link.sourceClauseId;
+              const otherClause = allClauses?.find(c => c.id === otherClauseId);
+              const isCross = link.sourceContractId !== link.targetContractId;
+              return (
+                <div
+                  key={link.id}
+                  onClick={() => !isCross && otherClause && onSelectClause(otherClauseId)}
+                  style={{
+                    backgroundColor: TOKENS.colors.bgCard,
+                    border: `1px solid ${TOKENS.colors.border}`,
+                    borderLeft: `3px solid ${typeInfo.color}`,
+                    borderRadius: TOKENS.radius.md,
+                    padding: '10px 14px',
+                    cursor: isCross ? 'default' : 'pointer',
+                    transition: 'background-color 0.15s ease',
+                  }}
+                  onMouseEnter={(e) => { if (!isCross) e.currentTarget.style.backgroundColor = TOKENS.colors.bgHover; }}
+                  onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = TOKENS.colors.bgCard; }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: link.reason ? 4 : 0 }}>
+                    <span style={{
+                      fontSize: 11, fontWeight: 600, color: typeInfo.color,
+                      fontFamily: TOKENS.fonts.body, textTransform: 'uppercase',
+                    }}>
+                      {typeInfo.label}
+                    </span>
+                    <span style={{ fontSize: 13, fontWeight: 600, color: TOKENS.colors.text, fontFamily: TOKENS.fonts.body }}>
+                      {otherClause ? `Clause ${otherClause.number} — ${otherClause.title}` : `Clause ${otherClauseId}`}
+                    </span>
+                    {isCross && (
+                      <span style={{ fontSize: 10, color: TOKENS.colors.textDim, fontFamily: TOKENS.fonts.body }}>
+                        (cross-contract)
+                      </span>
+                    )}
+                  </div>
+                  {link.reason && (
+                    <div style={{
+                      fontSize: 12, color: TOKENS.colors.textMuted,
+                      lineHeight: 1.4, fontFamily: TOKENS.fonts.body,
+                    }}>
+                      {link.reason}
+                    </div>
+                  )}
+                </div>
               );
             })}
           </div>
@@ -323,7 +529,7 @@ export default function ClauseDetail({
 }
 
 /** Small related-clause card sub-component */
-function RelatedClauseCard({ related, reason, onSelectClause }) {
+function RelatedClauseCard({ related, reason, onSelectClause, definitions }) {
   const [hovered, setHovered] = useState(false);
 
   return (
@@ -349,7 +555,7 @@ function RelatedClauseCard({ related, reason, onSelectClause }) {
           fontFamily: TOKENS.fonts.body,
         }}
       >
-        {'\u00A7'}{related.number} {related.title}
+        Clause {related.number} — {related.title}
       </div>
       {reason && (
         <div
@@ -360,7 +566,7 @@ function RelatedClauseCard({ related, reason, onSelectClause }) {
             fontFamily: TOKENS.fonts.body,
           }}
         >
-          {reason}
+          <HighlightedText text={reason} definitions={definitions} />
         </div>
       )}
     </div>
