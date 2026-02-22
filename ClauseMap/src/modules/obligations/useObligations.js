@@ -1,20 +1,41 @@
-import { useState, useCallback, useMemo } from 'react';
+import { useState, useCallback, useMemo, useRef } from 'react';
 import { extractObligations } from './ObligationExtractor';
 
 export function useObligations() {
   const [obligations, setObligations] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState('');
   const [activeTypeFilter, setActiveTypeFilter] = useState(null);
   const [activeStatusFilter, setActiveStatusFilter] = useState(null);
+  const loadedContractTitleRef = useRef(null);
+
+  const obligationsRef = useRef(obligations);
+  obligationsRef.current = obligations;
 
   const extractFromContract = useCallback(async (parsedContract, sessionToken) => {
+    // Skip if already loaded for this contract
+    const contractKey = parsedContract?.title || '';
+    if (loadedContractTitleRef.current === contractKey && obligationsRef.current.length > 0) return;
+
     setIsLoading(true);
+    setError('');
     try {
       const result = await extractObligations(parsedContract, sessionToken);
       setObligations(result);
+      loadedContractTitleRef.current = contractKey;
+    } catch (e) {
+      console.error('[Obligations] Extraction failed:', e.message);
+      setError(e.message);
+      setObligations([]);
     } finally {
       setIsLoading(false);
     }
+  }, []);
+
+  const resetForNewContract = useCallback(() => {
+    setObligations([]);
+    setError('');
+    loadedContractTitleRef.current = null;
   }, []);
 
   const filteredObligations = useMemo(() => {
@@ -27,9 +48,20 @@ export function useObligations() {
 
   const markComplete = useCallback((obligationId) => {
     setObligations(prev =>
-      prev.map(obl =>
-        obl.id === obligationId ? { ...obl, status: 'completed' } : obl
-      )
+      prev.map(obl => {
+        if (obl.id !== obligationId) return obl;
+        // Toggle: if completed, revert to calculated status based on dueDate
+        if (obl.status === 'completed') {
+          const days = obl.daysUntil;
+          let status;
+          if (days === null || days === undefined) status = 'upcoming';
+          else if (days < 0) status = 'overdue';
+          else if (days <= 7) status = 'due_soon';
+          else status = 'upcoming';
+          return { ...obl, status };
+        }
+        return { ...obl, status: 'completed' };
+      })
     );
   }, []);
 
@@ -40,17 +72,14 @@ export function useObligations() {
 
         let newDate;
         if (obl.dueDate) {
-          newDate = new Date(obl.dueDate);
+          newDate = new Date(obl.dueDate + 'T00:00:00');
         } else {
           newDate = new Date();
         }
         newDate.setDate(newDate.getDate() + days);
 
-        const formattedDate = newDate.toLocaleDateString('en-US', {
-          year: 'numeric',
-          month: 'long',
-          day: 'numeric'
-        });
+        // Store as ISO 8601 date string for cross-browser compatibility
+        const isoDate = newDate.toISOString().slice(0, 10);
 
         const now = new Date();
         const diff = Math.ceil((newDate - now) / (1000 * 60 * 60 * 24));
@@ -66,7 +95,7 @@ export function useObligations() {
 
         return {
           ...obl,
-          dueDate: formattedDate,
+          dueDate: isoDate,
           daysUntil: diff,
           status
         };
@@ -88,7 +117,9 @@ export function useObligations() {
   return {
     obligations,
     isLoading,
+    error,
     extractFromContract,
+    resetForNewContract,
     activeTypeFilter,
     setActiveTypeFilter,
     activeStatusFilter,
