@@ -16,131 +16,176 @@ function calculateStatus(dateStr) {
   return 'upcoming';
 }
 
+function futureDate(daysFromNow) {
+  const d = new Date();
+  d.setDate(d.getDate() + daysFromNow);
+  return d.toISOString().slice(0, 10);
+}
+
 function getDemoObligations() {
+  // Dates are relative to today so badges always look correct.
+  // Renewal is ~120 days away, so the 90-day notice deadline is 120-90 = 30 days.
+  const dates = {
+    overdue: futureDate(-5),
+    dueSoon: futureDate(4),
+    noticeDeadline: futureDate(30),  // 90 days before renewal at day 120
+    securityReview: futureDate(55),
+    dataReview: futureDate(82),
+  };
+
   return [
     {
       id: 'obl-1',
       description: 'Submit annual subscription payment as specified in the Order Form',
       clauseId: 'c5',
-      dueDate: 'April 1, 2025',
+      dueDate: dates.dueSoon,
       isRecurring: true,
       recurringSchedule: 'Annually',
       type: 'payment',
       priority: 'high',
-      status: calculateStatus('April 1, 2025'),
-      daysUntil: calculateDaysUntil('April 1, 2025')
+      status: calculateStatus(dates.dueSoon),
+      daysUntil: calculateDaysUntil(dates.dueSoon)
     },
     {
       id: 'obl-2',
       description: 'Provide 90 days written notice to prevent automatic renewal of the Agreement',
       clauseId: 'c6',
-      dueDate: 'October 3, 2025',
+      dueDate: dates.noticeDeadline,
       isRecurring: false,
       recurringSchedule: null,
       type: 'notice',
       priority: 'critical',
-      status: calculateStatus('October 3, 2025'),
-      daysUntil: calculateDaysUntil('October 3, 2025')
+      status: calculateStatus(dates.noticeDeadline),
+      daysUntil: calculateDaysUntil(dates.noticeDeadline)
     },
     {
       id: 'obl-3',
-      description: 'Remedy any material breach within 30 days of receiving written notice',
-      clauseId: 'c6',
-      dueDate: null,
-      isRecurring: false,
-      recurringSchedule: null,
-      type: 'compliance',
-      priority: 'medium',
-      status: 'upcoming',
-      daysUntil: null
-    },
-    {
-      id: 'obl-4',
       description: 'Submit quarterly usage and compliance reports to Provider',
       clauseId: 'c4',
-      dueDate: 'April 1, 2025',
+      dueDate: dates.overdue,
       isRecurring: true,
       recurringSchedule: 'Quarterly',
       type: 'reporting',
       priority: 'low',
-      status: calculateStatus('April 1, 2025'),
-      daysUntil: calculateDaysUntil('April 1, 2025')
+      status: calculateStatus(dates.overdue),
+      daysUntil: calculateDaysUntil(dates.overdue)
+    },
+    {
+      id: 'obl-4',
+      description: 'Review Provider annual security audit report and verify compliance',
+      clauseId: 'c3',
+      dueDate: dates.securityReview,
+      isRecurring: true,
+      recurringSchedule: 'Annually',
+      type: 'compliance',
+      priority: 'medium',
+      status: calculateStatus(dates.securityReview),
+      daysUntil: calculateDaysUntil(dates.securityReview)
     },
     {
       id: 'obl-5',
       description: 'Complete annual data protection compliance review and certification',
       clauseId: 'c9',
-      dueDate: 'January 1, 2026',
+      dueDate: dates.dataReview,
       isRecurring: true,
       recurringSchedule: 'Annually',
       type: 'compliance',
       priority: 'medium',
-      status: calculateStatus('January 1, 2026'),
-      daysUntil: calculateDaysUntil('January 1, 2026')
+      status: calculateStatus(dates.dataReview),
+      daysUntil: calculateDaysUntil(dates.dataReview)
     },
-    {
-      id: 'obl-6',
-      description: 'Make renewal decision before automatic renewal takes effect',
-      clauseId: 'c6',
-      dueDate: 'October 3, 2025',
-      isRecurring: false,
-      recurringSchedule: null,
-      type: 'renewal',
-      priority: 'critical',
-      status: calculateStatus('October 3, 2025'),
-      daysUntil: calculateDaysUntil('October 3, 2025')
-    }
   ];
 }
 
 export async function extractObligations(parsedContract, sessionToken) {
-  try {
-    const response = await fetch('/api/analyze', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${sessionToken}`
-      },
-      body: JSON.stringify({
-        text: JSON.stringify(parsedContract.clauses),
-        mode: 'obligations'
-      })
-    });
-
-    if (!response.ok) throw new Error('API error');
-
-    const data = await response.json();
-    const rawObligations = JSON.parse(data.result);
-
-    if (!Array.isArray(rawObligations)) throw new Error('Response is not an array');
-
-    return rawObligations.map((obl, index) => {
-      const daysUntil = calculateDaysUntil(obl.dueDate);
-      let status;
-      if (daysUntil === null) {
-        status = 'upcoming';
-      } else if (daysUntil < 0) {
-        status = 'overdue';
-      } else if (daysUntil <= 7) {
-        status = 'due_soon';
-      } else {
-        status = 'upcoming';
-      }
-
-      return {
-        id: 'obl-' + index,
-        description: obl.description,
-        clauseId: obl.clauseId,
-        dueDate: obl.dueDate || null,
-        isRecurring: Boolean(obl.isRecurring),
-        recurringSchedule: obl.recurringSchedule || null,
-        type: obl.type,
-        priority: obl.priority,
-        status,
-        daysUntil
-      };
-    });
-  } catch (e) {
+  // Use built-in demo obligations for the demo contract (no API call needed)
+  if (parsedContract.title === 'Software as a Service Agreement' &&
+      parsedContract.clauses?.some(c => c.id === 'c1' && c.title === 'Definitions')) {
     return getDemoObligations();
   }
+
+  // Send condensed clauses to avoid exceeding context window
+  const condensedClauses = (parsedContract.clauses || []).map(c => ({
+    id: c.id,
+    number: c.number,
+    title: c.title,
+    summary: c.summary,
+    category: c.category,
+    content: c.content ? c.content.substring(0, 1000) : '',
+  }));
+
+  const response = await fetch('/api/analyze', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${sessionToken}`
+    },
+    body: JSON.stringify({
+      text: JSON.stringify(condensedClauses),
+      mode: 'obligations'
+    })
+  });
+
+  if (!response.ok) {
+    const errBody = await response.json().catch(() => ({}));
+    throw new Error(errBody.details || errBody.error || `API returned ${response.status}`);
+  }
+
+  const data = await response.json();
+  let raw = data.result;
+  raw = raw.replace(/^```(?:json)?\s*\n?/i, '').replace(/\n?```\s*$/i, '');
+
+  let rawObligations;
+  try {
+    rawObligations = JSON.parse(raw);
+  } catch {
+    console.error('[ObligationExtractor] JSON parse failed. Raw:', raw.substring(0, 500));
+    throw new Error('AI returned invalid obligation data. Please try again.');
+  }
+
+  if (!Array.isArray(rawObligations)) {
+    throw new Error('AI returned unexpected format for obligations.');
+  }
+
+  // Build a set of valid clause IDs for validation
+  const validClauseIds = new Set((parsedContract.clauses || []).map(c => c.id));
+
+  return rawObligations.map((obl, index) => {
+    // Normalize date to ISO 8601 (YYYY-MM-DD) for cross-browser compatibility
+    let normalizedDate = null;
+    if (obl.dueDate) {
+      const parsed = new Date(obl.dueDate);
+      if (!isNaN(parsed.getTime())) {
+        normalizedDate = parsed.toISOString().slice(0, 10);
+      }
+    }
+
+    const daysUntil = calculateDaysUntil(normalizedDate);
+    let status;
+    if (daysUntil === null) {
+      status = 'upcoming';
+    } else if (daysUntil < 0) {
+      status = 'overdue';
+    } else if (daysUntil <= 7) {
+      status = 'due_soon';
+    } else {
+      status = 'upcoming';
+    }
+
+    // Ensure clauseId references a real clause
+    const clauseId = validClauseIds.has(obl.clauseId) ? obl.clauseId : null;
+
+    return {
+      id: 'obl-' + index,
+      description: obl.description || 'No description',
+      clauseId,
+      dueDate: normalizedDate,
+      isRecurring: Boolean(obl.isRecurring),
+      recurringSchedule: obl.recurringSchedule || null,
+      type: obl.type || 'compliance',
+      priority: obl.priority || 'medium',
+      status,
+      daysUntil
+    };
+  });
 }
