@@ -1,43 +1,99 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import { TOKENS } from '../../tokens';
 import Icon from '../shared/Icon';
-import ClauseSelector from './ClauseSelector';
+import { useContractContext } from '../contracts/ContractProvider';
 import { LINK_TYPE_OPTIONS, IMPORTANCE_OPTIONS, LINK_TYPES } from './linkConstants';
 
-export default function LinkWizard({ sourceContractId, sourceClauseId, sourceClauseTitle, onSubmit, onCancel, checkDuplicate }) {
+export default function LinkWizard({ contractId, contract, onSubmit, onCancel, checkDuplicate }) {
+  const { contracts } = useContractContext();
   const [step, setStep] = useState(1);
-  const [target, setTarget] = useState(null); // { contractId, clause }
+  const [sourceClause, setSourceClause] = useState(null);
+  const [targetContractId, setTargetContractId] = useState(contractId);
+  const [targetClause, setTargetClause] = useState(null);
   const [linkType, setLinkType] = useState('depends_on');
   const [reason, setReason] = useState('');
   const [importance, setImportance] = useState('medium');
   const [duplicateWarning, setDuplicateWarning] = useState(false);
+  const [search, setSearch] = useState('');
 
-  const handleTargetSelect = useCallback((selection) => {
-    setTarget(selection);
-    if (checkDuplicate && checkDuplicate(sourceContractId, sourceClauseId, selection.contractId, selection.clause.id)) {
-      setDuplicateWarning(true);
-    } else {
-      setDuplicateWarning(false);
-      setStep(2);
+  // All contracts with parsed clauses (for cross-contract target selection)
+  const contractOptions = useMemo(() =>
+    contracts.filter(c => c.parsed?.clauses?.length > 0),
+    [contracts]
+  );
+
+  const targetContract = useMemo(() =>
+    contractOptions.find(c => c.id === targetContractId),
+    [contractOptions, targetContractId]
+  );
+
+  // Source clauses from the current contract
+  const sourceClauses = useMemo(() => {
+    if (!contract?.clauses) return [];
+    if (!search.trim()) return contract.clauses;
+    const q = search.toLowerCase();
+    return contract.clauses.filter(c =>
+      (c.title && c.title.toLowerCase().includes(q)) ||
+      (c.number && c.number.toLowerCase().includes(q))
+    );
+  }, [contract, search]);
+
+  // Target clauses, excluding the selected source if same contract
+  const targetClauses = useMemo(() => {
+    if (!targetContract?.parsed?.clauses) return [];
+    const all = targetContract.parsed.clauses;
+    const filtered = targetContractId === contractId && sourceClause
+      ? all.filter(c => c.id !== sourceClause.id)
+      : all;
+    if (!search.trim()) return filtered;
+    const q = search.toLowerCase();
+    return filtered.filter(c =>
+      (c.title && c.title.toLowerCase().includes(q)) ||
+      (c.number && c.number.toLowerCase().includes(q))
+    );
+  }, [targetContract, targetContractId, contractId, sourceClause, search]);
+
+  const handleSourceSelect = useCallback((clause) => {
+    setSourceClause(clause);
+    // If target is same clause, clear it
+    if (targetClause && targetContractId === contractId && targetClause.id === clause.id) {
+      setTargetClause(null);
     }
-  }, [sourceContractId, sourceClauseId, checkDuplicate]);
+    setDuplicateWarning(false);
+    setSearch('');
+  }, [targetClause, targetContractId, contractId]);
 
-  const handleTypeConfirm = useCallback(() => {
+  const handleTargetSelect = useCallback((clause) => {
+    setTargetClause(clause);
+    setDuplicateWarning(false);
+    setSearch('');
+  }, []);
+
+  const handleStep1Next = useCallback(() => {
+    if (!sourceClause || !targetClause) return;
+    if (checkDuplicate && checkDuplicate(contractId, sourceClause.id, targetContractId, targetClause.id)) {
+      setDuplicateWarning(true);
+      return;
+    }
+    setStep(2);
+  }, [sourceClause, targetClause, contractId, targetContractId, checkDuplicate]);
+
+  const handleReasonConfirm = useCallback(() => {
     setStep(3);
   }, []);
 
   const handleSubmit = useCallback(() => {
-    if (!target) return;
+    if (!sourceClause || !targetClause) return;
     onSubmit({
-      sourceContractId,
-      sourceClauseId,
-      targetContractId: target.contractId,
-      targetClauseId: target.clause.id,
+      sourceContractId: contractId,
+      sourceClauseId: sourceClause.id,
+      targetContractId,
+      targetClauseId: targetClause.id,
       type: linkType,
       reason: reason.trim(),
       importance,
     });
-  }, [target, sourceContractId, sourceClauseId, linkType, reason, importance, onSubmit]);
+  }, [sourceClause, targetClause, contractId, targetContractId, linkType, reason, importance, onSubmit]);
 
   const overlayStyle = {
     position: 'fixed',
@@ -54,9 +110,9 @@ export default function LinkWizard({ sourceContractId, sourceClauseId, sourceCla
     border: `1px solid ${TOKENS.colors.border}`,
     borderRadius: TOKENS.radius.lg,
     padding: 24,
-    width: 460,
+    width: 520,
     maxWidth: '90vw',
-    maxHeight: '80vh',
+    maxHeight: '85vh',
     overflowY: 'auto',
     boxShadow: TOKENS.shadow.lg,
   };
@@ -91,7 +147,7 @@ export default function LinkWizard({ sourceContractId, sourceClauseId, sourceCla
     }} />
   );
 
-  const buttonStyle = (primary) => ({
+  const buttonStyle = (primary, disabled) => ({
     padding: '8px 20px',
     backgroundColor: primary ? TOKENS.colors.accent : 'transparent',
     color: primary ? '#fff' : TOKENS.colors.textMuted,
@@ -100,9 +156,87 @@ export default function LinkWizard({ sourceContractId, sourceClauseId, sourceCla
     fontFamily: TOKENS.fonts.body,
     fontSize: 13,
     fontWeight: 600,
-    cursor: 'pointer',
+    cursor: disabled ? 'default' : 'pointer',
     transition: 'opacity 0.15s',
+    opacity: disabled ? 0.4 : 1,
   });
+
+  const sectionLabelStyle = {
+    fontSize: 11,
+    fontWeight: 600,
+    color: TOKENS.colors.textMuted,
+    textTransform: 'uppercase',
+    letterSpacing: '0.5px',
+    marginBottom: 6,
+    fontFamily: TOKENS.fonts.body,
+  };
+
+  // Compact clause chip for showing a selected clause
+  const renderSelectedChip = (clause, onClear) => (
+    <div style={{
+      display: 'flex', alignItems: 'center', gap: 8,
+      padding: '8px 12px',
+      backgroundColor: TOKENS.colors.accentGlow,
+      border: `1px solid ${TOKENS.colors.accent}`,
+      borderRadius: TOKENS.radius.sm,
+    }}>
+      <span style={{
+        fontSize: 13, fontWeight: 600, color: TOKENS.colors.accent,
+        fontFamily: TOKENS.fonts.body, flex: 1,
+      }}>
+        {clause.number} &mdash; {clause.title}
+      </span>
+      <div
+        onClick={onClear}
+        style={{ cursor: 'pointer', color: TOKENS.colors.accent, display: 'flex' }}
+      >
+        <Icon name="close" size={14} />
+      </div>
+    </div>
+  );
+
+  // Scrollable clause list
+  const renderClauseList = (clauses, onSelect, selectedId) => (
+    <div style={{
+      maxHeight: 180,
+      overflowY: 'auto',
+      border: `1px solid ${TOKENS.colors.border}`,
+      borderRadius: TOKENS.radius.sm,
+    }}>
+      {clauses.length === 0 ? (
+        <div style={{
+          padding: 16, textAlign: 'center',
+          color: TOKENS.colors.textDim, fontSize: 13, fontFamily: TOKENS.fonts.body,
+        }}>
+          No clauses found
+        </div>
+      ) : (
+        clauses.map(c => (
+          <div
+            key={c.id}
+            onClick={() => onSelect(c)}
+            style={{
+              padding: '8px 14px',
+              cursor: 'pointer',
+              borderBottom: `1px solid ${TOKENS.colors.border}`,
+              backgroundColor: c.id === selectedId ? TOKENS.colors.accentGlow : 'transparent',
+              transition: 'background-color 0.15s',
+            }}
+            onMouseEnter={(e) => { if (c.id !== selectedId) e.currentTarget.style.backgroundColor = TOKENS.colors.bgHover; }}
+            onMouseLeave={(e) => { if (c.id !== selectedId) e.currentTarget.style.backgroundColor = c.id === selectedId ? TOKENS.colors.accentGlow : 'transparent'; }}
+          >
+            <div style={{
+              fontSize: 13, fontWeight: 600,
+              color: c.id === selectedId ? TOKENS.colors.accent : TOKENS.colors.text,
+              fontFamily: TOKENS.fonts.body,
+            }}>
+              {c.number} &mdash; {c.title}
+            </div>
+          </div>
+        ))
+      )}
+    </div>
+  );
 
   return (
     <div style={overlayStyle} onClick={onCancel}>
@@ -125,36 +259,99 @@ export default function LinkWizard({ sourceContractId, sourceClauseId, sourceCla
           </span>
         </div>
 
-        {/* Source info */}
-        <div style={{
-          padding: '8px 12px',
-          backgroundColor: TOKENS.colors.bgCard,
-          borderRadius: TOKENS.radius.sm,
-          marginBottom: 16,
-          fontSize: 12,
-          color: TOKENS.colors.textMuted,
-          fontFamily: TOKENS.fonts.body,
-        }}>
-          From: <span style={{ color: TOKENS.colors.accent, fontWeight: 600 }}>{sourceClauseTitle || sourceClauseId}</span>
-        </div>
-
-        {/* Step 1: Select target clause */}
+        {/* Step 1: Link two clauses */}
         {step === 1 && (
           <div>
             <div style={{
               fontSize: 14, fontWeight: 600, color: TOKENS.colors.text,
-              marginBottom: 12, fontFamily: TOKENS.fonts.body,
+              marginBottom: 16, fontFamily: TOKENS.fonts.body,
             }}>
-              Select target clause
+              Link two clauses
             </div>
-            <ClauseSelector
-              sourceContractId={sourceContractId}
-              sourceClauseId={sourceClauseId}
-              onSelect={handleTargetSelect}
-            />
+
+            {/* Search (shared between source/target) */}
+            <div style={{ position: 'relative', marginBottom: 14 }}>
+              <Icon name="search" size={14} style={{
+                position: 'absolute', left: 10, top: 9,
+                color: TOKENS.colors.textDim,
+              }} />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search clauses..."
+                style={{
+                  width: '100%',
+                  padding: '8px 12px 8px 30px',
+                  backgroundColor: TOKENS.colors.bgCard,
+                  border: `1px solid ${TOKENS.colors.border}`,
+                  borderRadius: TOKENS.radius.sm,
+                  color: TOKENS.colors.text,
+                  fontFamily: TOKENS.fonts.body,
+                  fontSize: 13,
+                  outline: 'none',
+                  boxSizing: 'border-box',
+                }}
+              />
+            </div>
+
+            {/* Source clause */}
+            <div style={{ marginBottom: 14 }}>
+              <div style={sectionLabelStyle}>From</div>
+              {sourceClause
+                ? renderSelectedChip(sourceClause, () => { setSourceClause(null); setDuplicateWarning(false); })
+                : renderClauseList(sourceClauses, handleSourceSelect, null)
+              }
+            </div>
+
+            {/* Arrow */}
+            {sourceClause && (
+              <div style={{
+                display: 'flex', justifyContent: 'center', marginBottom: 14,
+                color: TOKENS.colors.accent,
+              }}>
+                <Icon name="chevron-down" size={20} />
+              </div>
+            )}
+
+            {/* Target clause (shown after source is selected) */}
+            {sourceClause && (
+              <div style={{ marginBottom: 14 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+                  <span style={sectionLabelStyle}>To</span>
+                  {contractOptions.length > 1 && (
+                    <select
+                      value={targetContractId || ''}
+                      onChange={(e) => { setTargetContractId(e.target.value); setTargetClause(null); }}
+                      style={{
+                        padding: '2px 8px',
+                        backgroundColor: TOKENS.colors.bgCard,
+                        border: `1px solid ${TOKENS.colors.border}`,
+                        borderRadius: TOKENS.radius.sm,
+                        color: TOKENS.colors.textMuted,
+                        fontFamily: TOKENS.fonts.body,
+                        fontSize: 11,
+                        outline: 'none',
+                      }}
+                    >
+                      {contractOptions.map(c => (
+                        <option key={c.id} value={c.id}>
+                          {c.id === contractId ? 'Same contract' : (c.parsed?.title || c.title)}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+                {targetClause
+                  ? renderSelectedChip(targetClause, () => { setTargetClause(null); setDuplicateWarning(false); })
+                  : renderClauseList(targetClauses, handleTargetSelect, null)
+                }
+              </div>
+            )}
+
+            {/* Duplicate warning */}
             {duplicateWarning && (
               <div style={{
-                marginTop: 12, padding: '10px 14px',
+                marginBottom: 12, padding: '10px 14px',
                 backgroundColor: 'rgba(251,191,36,0.1)',
                 border: '1px solid rgba(251,191,36,0.3)',
                 borderRadius: TOKENS.radius.sm,
@@ -164,11 +361,114 @@ export default function LinkWizard({ sourceContractId, sourceClauseId, sourceCla
                 A link between these clauses already exists.
               </div>
             )}
+
+            {/* Next */}
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 4 }}>
+              <button
+                style={buttonStyle(true, !sourceClause || !targetClause)}
+                onClick={handleStep1Next}
+                disabled={!sourceClause || !targetClause}
+              >
+                Next
+              </button>
+            </div>
           </div>
         )}
 
-        {/* Step 2: Link type */}
+        {/* Step 2: Reason + importance */}
         {step === 2 && (
+          <div>
+            <div style={{
+              fontSize: 14, fontWeight: 600, color: TOKENS.colors.text,
+              marginBottom: 4, fontFamily: TOKENS.fonts.body,
+            }}>
+              Reason &amp; importance
+            </div>
+
+            {/* Summary of selected link */}
+            <div style={{
+              padding: '8px 12px',
+              backgroundColor: TOKENS.colors.bgCard,
+              borderRadius: TOKENS.radius.sm,
+              marginBottom: 16,
+              fontSize: 12,
+              color: TOKENS.colors.textMuted,
+              fontFamily: TOKENS.fonts.body,
+              display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap',
+            }}>
+              <span style={{ fontWeight: 600, color: TOKENS.colors.accent }}>{sourceClause?.number}</span>
+              <span>{sourceClause?.title}</span>
+              <Icon name="arrow-right" size={12} style={{ color: TOKENS.colors.accent }} />
+              <span style={{ fontWeight: 600, color: TOKENS.colors.accent }}>{targetClause?.number}</span>
+              <span>{targetClause?.title}</span>
+            </div>
+
+            <label style={{
+              display: 'block', ...sectionLabelStyle, marginBottom: 6,
+            }}>
+              Why are these clauses linked?
+            </label>
+            <textarea
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="Describe the relationship..."
+              rows={3}
+              style={{
+                width: '100%',
+                padding: '8px 12px',
+                backgroundColor: TOKENS.colors.bgCard,
+                border: `1px solid ${TOKENS.colors.border}`,
+                borderRadius: TOKENS.radius.sm,
+                color: TOKENS.colors.text,
+                fontFamily: TOKENS.fonts.body,
+                fontSize: 13,
+                resize: 'vertical',
+                outline: 'none',
+                boxSizing: 'border-box',
+              }}
+            />
+
+            <div style={{ marginTop: 16 }}>
+              <label style={{ display: 'block', ...sectionLabelStyle, marginBottom: 8 }}>
+                Importance
+              </label>
+              <div style={{ display: 'flex', gap: 8 }}>
+                {IMPORTANCE_OPTIONS.map(opt => {
+                  const isActive = importance === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      onClick={() => setImportance(opt.value)}
+                      style={{
+                        flex: 1,
+                        padding: '8px 0',
+                        backgroundColor: isActive ? TOKENS.colors.accentGlow : TOKENS.colors.bgCard,
+                        border: `1px solid ${isActive ? TOKENS.colors.accent : TOKENS.colors.border}`,
+                        borderRadius: TOKENS.radius.sm,
+                        color: isActive ? TOKENS.colors.accent : TOKENS.colors.textMuted,
+                        fontFamily: TOKENS.fonts.body,
+                        fontSize: 12,
+                        fontWeight: isActive ? 600 : 400,
+                        cursor: 'pointer',
+                        transition: 'all 0.15s',
+                      }}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 20 }}>
+              <button style={buttonStyle(false)} onClick={() => setStep(1)}>Back</button>
+              <button style={buttonStyle(true)} onClick={handleReasonConfirm}>Next</button>
+            </div>
+          </div>
+        )}
+
+        {/* Step 3: Relationship type */}
+        {step === 3 && (
           <div>
             <div style={{
               fontSize: 14, fontWeight: 600, color: TOKENS.colors.text,
@@ -176,14 +476,25 @@ export default function LinkWizard({ sourceContractId, sourceClauseId, sourceCla
             }}>
               Relationship type
             </div>
+
+            {/* Summary of selected link */}
             <div style={{
-              fontSize: 12, color: TOKENS.colors.textMuted, marginBottom: 12,
+              padding: '8px 12px',
+              backgroundColor: TOKENS.colors.bgCard,
+              borderRadius: TOKENS.radius.sm,
+              marginBottom: 16,
+              fontSize: 12,
+              color: TOKENS.colors.textMuted,
               fontFamily: TOKENS.fonts.body,
+              display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap',
             }}>
-              To: <span style={{ fontWeight: 600, color: TOKENS.colors.text }}>
-                {target?.clause?.number} &mdash; {target?.clause?.title}
-              </span>
+              <span style={{ fontWeight: 600, color: TOKENS.colors.accent }}>{sourceClause?.number}</span>
+              <span>{sourceClause?.title}</span>
+              <Icon name="arrow-right" size={12} style={{ color: TOKENS.colors.accent }} />
+              <span style={{ fontWeight: 600, color: TOKENS.colors.accent }}>{targetClause?.number}</span>
+              <span>{targetClause?.title}</span>
             </div>
+
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 20 }}>
               {LINK_TYPE_OPTIONS.map(opt => {
                 const isActive = linkType === opt.value;
@@ -220,86 +531,6 @@ export default function LinkWizard({ sourceContractId, sourceClauseId, sourceCla
               })}
             </div>
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-              <button style={buttonStyle(false)} onClick={() => setStep(1)}>Back</button>
-              <button style={buttonStyle(true)} onClick={handleTypeConfirm}>Next</button>
-            </div>
-          </div>
-        )}
-
-        {/* Step 3: Reason + importance */}
-        {step === 3 && (
-          <div>
-            <div style={{
-              fontSize: 14, fontWeight: 600, color: TOKENS.colors.text,
-              marginBottom: 12, fontFamily: TOKENS.fonts.body,
-            }}>
-              Reason &amp; importance
-            </div>
-
-            <label style={{
-              display: 'block', fontSize: 11, fontWeight: 600,
-              color: TOKENS.colors.textMuted, textTransform: 'uppercase',
-              letterSpacing: '0.5px', marginBottom: 6, fontFamily: TOKENS.fonts.body,
-            }}>
-              Why are these clauses linked?
-            </label>
-            <textarea
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              placeholder="Describe the relationship..."
-              rows={3}
-              style={{
-                width: '100%',
-                padding: '8px 12px',
-                backgroundColor: TOKENS.colors.bgCard,
-                border: `1px solid ${TOKENS.colors.border}`,
-                borderRadius: TOKENS.radius.sm,
-                color: TOKENS.colors.text,
-                fontFamily: TOKENS.fonts.body,
-                fontSize: 13,
-                resize: 'vertical',
-                outline: 'none',
-                boxSizing: 'border-box',
-              }}
-            />
-
-            <div style={{ marginTop: 16 }}>
-              <label style={{
-                display: 'block', fontSize: 11, fontWeight: 600,
-                color: TOKENS.colors.textMuted, textTransform: 'uppercase',
-                letterSpacing: '0.5px', marginBottom: 8, fontFamily: TOKENS.fonts.body,
-              }}>
-                Importance
-              </label>
-              <div style={{ display: 'flex', gap: 8 }}>
-                {IMPORTANCE_OPTIONS.map(opt => {
-                  const isActive = importance === opt.value;
-                  return (
-                    <button
-                      key={opt.value}
-                      onClick={() => setImportance(opt.value)}
-                      style={{
-                        flex: 1,
-                        padding: '8px 0',
-                        backgroundColor: isActive ? TOKENS.colors.accentGlow : TOKENS.colors.bgCard,
-                        border: `1px solid ${isActive ? TOKENS.colors.accent : TOKENS.colors.border}`,
-                        borderRadius: TOKENS.radius.sm,
-                        color: isActive ? TOKENS.colors.accent : TOKENS.colors.textMuted,
-                        fontFamily: TOKENS.fonts.body,
-                        fontSize: 12,
-                        fontWeight: isActive ? 600 : 400,
-                        cursor: 'pointer',
-                        transition: 'all 0.15s',
-                      }}
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 20 }}>
               <button style={buttonStyle(false)} onClick={() => setStep(2)}>Back</button>
               <button style={buttonStyle(true)} onClick={handleSubmit}>Create Link</button>
             </div>

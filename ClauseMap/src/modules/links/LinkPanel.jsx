@@ -36,7 +36,6 @@ export default function LinkPanel({ contractId, contract }) {
   } = useLinkContext();
 
   const [wizardOpen, setWizardOpen] = useState(false);
-  const [wizardSource, setWizardSource] = useState(null);
 
   const contractLinks = useMemo(() => filteredLinks(contractId), [filteredLinks, contractId]);
 
@@ -54,15 +53,13 @@ export default function LinkPanel({ contractId, contract }) {
     [suggestions, contractId]
   );
 
-  const handleOpenWizard = useCallback((clauseId, clauseTitle) => {
-    setWizardSource({ clauseId, clauseTitle });
+  const handleOpenWizard = useCallback(() => {
     setWizardOpen(true);
   }, []);
 
   const handleWizardSubmit = useCallback((linkData) => {
     createLink(linkData);
     setWizardOpen(false);
-    setWizardSource(null);
   }, [createLink]);
 
   const handleSuggest = useCallback(() => {
@@ -73,7 +70,6 @@ export default function LinkPanel({ contractId, contract }) {
 
   const handleWizardCancel = useCallback(() => {
     setWizardOpen(false);
-    setWizardSource(null);
   }, []);
 
   const clauses = contract?.clauses || [];
@@ -242,7 +238,7 @@ export default function LinkPanel({ contractId, contract }) {
         {clauses.length > 0 ? (
           <>
             <button
-              onClick={() => handleOpenWizard(clauses[0]?.id, clauses[0]?.title || 'Clause 1')}
+              onClick={handleOpenWizard}
               style={{
                 display: 'flex', alignItems: 'center', gap: 8,
                 padding: '10px 24px',
@@ -297,11 +293,10 @@ export default function LinkPanel({ contractId, contract }) {
       </div>
 
       {/* Wizard modal */}
-      {wizardOpen && wizardSource && (
+      {wizardOpen && (
         <LinkWizard
-          sourceContractId={contractId}
-          sourceClauseId={wizardSource.clauseId}
-          sourceClauseTitle={wizardSource.clauseTitle}
+          contractId={contractId}
+          contract={contract}
           onSubmit={handleWizardSubmit}
           onCancel={handleWizardCancel}
           checkDuplicate={checkDuplicate}
