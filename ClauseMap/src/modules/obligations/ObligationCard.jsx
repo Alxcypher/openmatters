@@ -1,6 +1,24 @@
-import React from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { TOKENS } from '../../tokens';
 import Icon from '../shared/Icon';
+import HighlightedText from '../navigator/HighlightedText';
+
+// Inject keyframes once
+if (typeof document !== 'undefined' && !document.getElementById('obl-card-anim')) {
+  const style = document.createElement('style');
+  style.id = 'obl-card-anim';
+  style.textContent = `
+    @keyframes oblExit {
+      0%   { opacity: 1; transform: translateX(0) scale(1); }
+      100% { opacity: 0; transform: translateX(40px) scale(0.96); }
+    }
+    @keyframes oblEnter {
+      0%   { opacity: 0; transform: translateY(-12px) scale(0.97); }
+      100% { opacity: 1; transform: translateY(0) scale(1); }
+    }
+  `;
+  document.head.appendChild(style);
+}
 
 const STRIPE_COLORS = {
   green: '#34D399',
@@ -45,12 +63,34 @@ function formatClauseNumber(clauseId) {
   return num;
 }
 
-export default function ObligationCard({ obligation, clauseTitle, onNavigateToClause, onMarkComplete, onSnooze }) {
+export default function ObligationCard({ obligation, clauseTitle, definitions, onNavigateToClause, onMarkComplete, onSnooze }) {
   const stripeColor = getStripeColor(obligation);
   const countdownColor = getCountdownColor(obligation);
   const typeIcon = TYPE_ICONS[obligation.type] || 'file';
   const priorityStyle = PRIORITY_STYLES[obligation.priority] || PRIORITY_STYLES.medium;
   const isCompleted = obligation.status === 'completed';
+
+  // Animation state
+  const [anim, setAnim] = useState(null); // 'exiting' | 'entering' | null
+  const prevStatusRef = useRef(obligation.status);
+
+  // Detect status change after parent re-render → play enter animation
+  useEffect(() => {
+    if (prevStatusRef.current !== obligation.status) {
+      prevStatusRef.current = obligation.status;
+      setAnim('entering');
+      const t = setTimeout(() => setAnim(null), 380);
+      return () => clearTimeout(t);
+    }
+  }, [obligation.status]);
+
+  const handleToggle = useCallback(() => {
+    if (anim) return; // block double-click during animation
+    setAnim('exiting');
+    setTimeout(() => {
+      onMarkComplete && onMarkComplete(obligation.id);
+    }, 300);
+  }, [anim, onMarkComplete, obligation.id]);
 
   const renderCountdown = () => {
     const { daysUntil, isRecurring, recurringSchedule } = obligation;
@@ -106,6 +146,12 @@ export default function ObligationCard({ obligation, clauseTitle, onNavigateToCl
     );
   };
 
+  const animStyle = anim === 'exiting'
+    ? { animation: 'oblExit 0.3s ease forwards' }
+    : anim === 'entering'
+      ? { animation: 'oblEnter 0.35s ease forwards' }
+      : {};
+
   return (
     <div
       style={{
@@ -116,6 +162,7 @@ export default function ObligationCard({ obligation, clauseTitle, onNavigateToCl
         display: 'flex',
         flexDirection: 'row',
         overflow: 'hidden',
+        ...animStyle,
       }}
     >
       {/* Left color stripe */}
@@ -148,27 +195,29 @@ export default function ObligationCard({ obligation, clauseTitle, onNavigateToCl
               opacity: isCompleted ? 0.5 : 1,
             }}
           >
-            {obligation.description}
+            <HighlightedText text={obligation.description} definitions={definitions} />
           </div>
 
           {/* Source clause link */}
-          <div
-            onClick={() => onNavigateToClause && onNavigateToClause(obligation.clauseId)}
-            style={{
-              fontFamily: TOKENS.fonts.body,
-              fontSize: 12,
-              cursor: 'pointer',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 0,
-            }}
-          >
-            <span style={{ color: TOKENS.colors.textMuted }}>from </span>
-            <span style={{ color: TOKENS.colors.accent }}>&sect;{formatClauseNumber(obligation.clauseId)}</span>
-            {clauseTitle && (
-              <span style={{ color: TOKENS.colors.textMuted }}> &mdash; {clauseTitle}</span>
-            )}
-          </div>
+          {obligation.clauseId && (
+            <div
+              onClick={() => onNavigateToClause && onNavigateToClause(obligation.clauseId)}
+              style={{
+                fontFamily: TOKENS.fonts.body,
+                fontSize: 12,
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 0,
+              }}
+            >
+              <span style={{ color: TOKENS.colors.textMuted }}>from </span>
+              <span style={{ color: TOKENS.colors.accent }}>Clause {formatClauseNumber(obligation.clauseId)}</span>
+              {clauseTitle && (
+                <span style={{ color: TOKENS.colors.textMuted }}> &mdash; {clauseTitle}</span>
+              )}
+            </div>
+          )}
 
           {/* Recurring badge */}
           {obligation.isRecurring && obligation.recurringSchedule && (
@@ -223,7 +272,7 @@ export default function ObligationCard({ obligation, clauseTitle, onNavigateToCl
 
           {/* Checkbox / complete toggle */}
           <div
-            onClick={() => onMarkComplete && onMarkComplete(obligation.id)}
+            onClick={handleToggle}
             style={{
               width: 22,
               height: 22,
